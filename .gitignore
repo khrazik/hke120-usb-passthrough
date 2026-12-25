@@ -1,0 +1,4 @@
+firmware/build/
+firmware/x035/
+tools/cmd.txt
+__pycache__/
