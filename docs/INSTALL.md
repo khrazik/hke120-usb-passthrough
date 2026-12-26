@@ -2,6 +2,8 @@
 
 **This erases the original firmware of both boards. There is no way back**, because it cannot be read out first - nor did we especially bother doing it.
 
+On Windows? See [Installation from Windows](WINDOWS.md), which is untested so far.
+
 You need:
 
 - a **3.3 V** USB serial adapter (FT232 or similar) and three wires, plus a fourth for BOOT

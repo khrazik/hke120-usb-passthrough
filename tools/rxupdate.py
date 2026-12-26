@@ -11,7 +11,7 @@ def ok(w):
     if r!=b'K': sys.exit('stopped at %s: %r'%(w,r+s.read_until(b'\n')))
 s.write(len(d).to_bytes(4,'little')+c.to_bytes(2,'little')); ok('start')
 for i in range(0,len(d),256): s.write(d[i:i+256]); ok(i)
-r=s.read_until(b'\n'); print(time.strftime('%T'),len(d),'bytes, receiver says',r.strip().decode())
+r=s.read_until(b'\n'); print(time.strftime('%H:%M:%S'),len(d),'bytes, receiver says',r.strip().decode())
 s.timeout=.5; b=b''; t=time.time()+8
 while time.time()<t and b'passthrough rx' not in b: b+=s.read(200)
-print(time.strftime('%T'),'restarted' if b'passthrough rx' in b else 'NO RESTART SEEN',b[-60:]); sys.exit(b'passthrough rx' not in b)
+print(time.strftime('%H:%M:%S'),'restarted' if b'passthrough rx' in b else 'NO RESTART SEEN',b[-60:]); sys.exit(b'passthrough rx' not in b)

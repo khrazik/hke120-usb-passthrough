@@ -48,7 +48,7 @@ Not tested: a hub behind another hub (the code allows it); gamepad, keyboard and
 
 ## Use it
 
-- [Installation, with photos](docs/INSTALL.md)
+- [Installation, with photos](docs/INSTALL.md) (Linux), or [from Windows](docs/WINDOWS.md) (untested)
 - [Hardware: chips, headers, original protocol](docs/HARDWARE.md)
 - [How the firmware works](docs/DESIGN.md)
 - [How it came to be, wrong turns included](docs/HISTORY.md)
