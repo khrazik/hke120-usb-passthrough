@@ -37,7 +37,7 @@ With the receiver **off**, connect:
 | HJ1 5V | **nothing** | |
 | HJ1 BOOT | GND, only while flashing | |
 
-Set the adapter's jumper to **3.3 V**, not 5 V. Swapping GND and VCC cost us an evening of false readings, so check twice.
+Set the adapter's jumper to **3.3 V**, not 5 V.
 
 ![Wires on HJ1](img/rx-hj1-connected.jpg)
 ![Receiver and FT232 adapter](img/rx-ft232-connected.jpg)
