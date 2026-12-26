@@ -1,6 +1,6 @@
 # Installation
 
-**This erases the original firmware of both boards. There is no way back**, because it cannot be read out first.
+**This erases the original firmware of both boards. There is no way back**, because it cannot be read out first - nor did we especially bother doing it.
 
 You need:
 
