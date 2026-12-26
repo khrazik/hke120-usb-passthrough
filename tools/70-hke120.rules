@@ -1,5 +1,5 @@
 # copy to /etc/udev/rules.d/, then: sudo udevadm control --reload && sudo udevadm trigger
-# WCH USB bootloader, for flashing the transmitter without root
+# optional: WCH USB bootloader, so that flash.sh needs no password for the transmitter
 SUBSYSTEM=="usb", ATTR{idVendor}=="4348|1a86", ATTR{idProduct}=="55e0", TAG+="uaccess"
 # optional, only for echotest.py, clocktest.py and phy.py: set the USB port the extender is on
 #SUBSYSTEM=="usb", KERNEL=="1-2", TAG+="uaccess"

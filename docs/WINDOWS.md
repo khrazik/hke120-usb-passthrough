@@ -1,96 +1,93 @@
 # Installation from Windows
 
-> **Nobody has done this on real Windows yet.** Everything in [INSTALL](INSTALL.md) was done on Linux. These steps come from the documentation and
-> source of the tools. `console.py` and `rxupdate.py` were run with Windows Python against a simulated receiver, not a real one.
-> If you try it, please open an issue and tell us how it went.
->
-> The safe choice is a **Linux live USB stick**: follow [INSTALL](INSTALL.md) as it is. You need Linux for the flashing only, not afterwards.
+> **Nobody has done this on real Windows yet.** The script was tested with a simulated flashing program, and the same steps work on Linux with real
+> boards. If you try it, please open an issue and tell us how it went. The proven way is a **Linux live USB stick** and
+> [Installation from Linux](INSTALL.md); you need Linux for the flashing only.
 
-Read [INSTALL](INSTALL.md) first anyway. The wiring, the photos and the warnings are there and are the same: **3.3 V adapter, never a bare wire
-across H4, and no way back to the original firmware.** The `.sh` scripts do not run on Windows; below is what to type instead.
+**This erases the original firmware of both boards. There is no way back**, because it cannot be read out first.
 
-## Prepare
+You need:
 
-1. Download this repository (green **Code** button, **Download ZIP**) and unpack it.
-2. Download `wchisp-v0.3.0-win-x64.zip` from the [wchisp releases](https://github.com/ch32-rs/wchisp/releases/tag/v0.3.0) and put `wchisp.exe` in the unpacked folder.
-   It needs the [Visual C++ runtime](https://learn.microsoft.com/en-US/cpp/windows/latest-supported-vc-redist?view=msvc-170).
-   Windows Defender has [flagged a wchisp build before](https://github.com/ch32-rs/wchisp/issues/44); its authors believe that was a false alarm.
-3. Install [Python](https://www.python.org/downloads/windows/), then `py -m pip install pyserial`.
-4. Plug in the serial adapter and look up its number in Device Manager under **Ports (COM & LPT)**. The examples use `COM5`.
-5. Open PowerShell in the unpacked folder and set the port for this window:
+- a **3.3 V** USB serial adapter (FT232 or similar) and four wires
+- a resistor of about **5.1 kΩ**
+- a soldering iron: HJ1 has bare holes, a pin header is strongly recommended
+- Windows 10 or 11, 64 bit
 
-```powershell
-$env:HKE_PORT = "COM5"
-```
+## Start
 
-## 1. Receiver
+1. [Download the ZIP](https://github.com/khrazik/hke120-usb-passthrough/archive/refs/heads/main.zip), right-click it and choose **Extract All**.
+2. Double-click **`flash.bat`** in the unpacked folder. If Windows warns about an unknown program, choose **More info**, **Run anyway**.
 
-Wire it up as in [INSTALL](INSTALL.md#1-receiver). This needs no special driver. Start this, then switch the receiver on with BOOT connected to GND:
+The script downloads what it needs, finds the serial adapter, tells you what to do, waits for each board, refuses the wrong chip, writes and
+verifies. The steps below show what it asks you to do.
 
-```powershell
-do { .\wchisp.exe -s -p $env:HKE_PORT info } until ($?)
-```
+## 1. Receiver (the box at the monitor)
 
-It repeats an error until the chip answers. **Check that it says `CH582`.** If not, stop. Then:
+Open the box and find **HJ1** at the edge of the board. HJ2 right beside it has the same labels but is the wrong one.
 
-```powershell
-.\wchisp.exe -s -p $env:HKE_PORT flash firmware\bin\rx.bin
-```
+![HJ1 pins](img/rx-hj1-wiring.jpg)
 
-When it has verified the file, remove the BOOT wire, switch the receiver off and on, and check:
+With the receiver **off**, connect:
 
-```powershell
-py tools\console.py
-```
+| Receiver | Adapter | In the photos |
+|---|---|---|
+| GND, on HJ1 or J6 | GND | black (on J6) |
+| HJ1 TX | RXD | orange |
+| HJ1 RX | TXD | blue |
+| HJ1 5V | **nothing** | |
+| HJ1 BOOT | GND, only while flashing | |
 
-It should print `HKE120 passthrough rx 11`. Ctrl+C ends it.
+Set the adapter's jumper to **3.3 V**, not 5 V. Swapping GND and VCC cost us an evening of false readings, so check twice.
 
-## 2. Transmitter
+![Wires on HJ1](img/rx-hj1-connected.jpg)
+![Receiver and FT232 adapter](img/rx-ft232-connected.jpg)
 
-The bootloader needs the WinUSB driver, once per PC:
+Switch the receiver **on**. The script does the rest. If a wire slips, switch off and on; it tries again.
+Afterwards remove the BOOT wire and switch the receiver off and on.
 
-1. Hold the 5.1 kΩ resistor across H4 and plug the transmitter into the PC, as in [INSTALL](INSTALL.md#2-transmitter).
-2. Start [Zadig](https://zadig.akeo.ie/), choose **Options, List All Devices** and select the device with USB ID **`1A86 55E0`** (or `4348 55E0`).
-   **Check the ID twice:** a wrong choice here takes away the driver of your keyboard or mouse.
-3. Choose **WinUSB** as the new driver and install it. If the device disappears meanwhile, repeat step 1.
+If the script keeps waiting: unplug the adapter's TXD wire, switch on, then connect it. A powered adapter can feed the chip through that wire
+and keep it from starting cleanly.
 
-Then flash:
+## 2. Transmitter (the box at the PC)
 
-```powershell
-do { .\wchisp.exe info } until ($?)
-```
+This one is flashed over its normal USB cable. The resistor across **H4** makes it start its bootloader.
 
-**Check that it says `CH32X035G8U6`.** If not, stop. The first time, remove the read protection. This is the step that erases the original firmware:
+![H4](img/tx-h4-bootloader.jpg)
 
-```powershell
-.\wchisp.exe config unprotect
-```
+1. Unplug everything from the transmitter, power too.
+2. Hold the **5.1 kΩ resistor** in the two holes of H4. **Never use a bare wire:** one hole carries about 4.5 V, the other is a USB data line.
+3. Plug the USB cable into the PC. After a second you can let go of the resistor.
+4. The first time on a computer, a program called **Zadig** opens to install a driver. Allow it, check that it shows USB ID **1A86 55E0** and **WinUSB**, and
+   click **Install Driver**. It closes by itself.
+5. The script then removes the read protection, the first time, and asks you to unplug and plug in again **with the resistor**.
+6. When it is done, take the resistor away, unplug, plug in again.
 
-Unplug, plug in again with the resistor, and run:
+## 3. Try it
 
-```powershell
-do { .\wchisp.exe info } until ($?)
-.\wchisp.exe flash firmware\bin\tx.bin
-```
+Connect the network cable, switch both on and plug a device into the receiver. The PC should see it a second or two later.
 
-Unplug, take the resistor away, plug in again. Continue with [Try it](INSTALL.md#3-try-it); Device Manager takes the place of `lsusb`.
+The transmitter only appears on the PC while something is plugged into the receiver. An empty receiver means no USB device; that is normal.
 
-If wchisp does not find the chip, or Device Manager shows "This device cannot start (Code 10)": replug and try another USB port.
-Others have [reported this](https://github.com/ch32-rs/wchisp/issues/20) with WCH bootloaders on Windows. If it stays that way, use the Linux stick.
+## If something does not work
 
-## Updates and console keys
+- **wchisp.exe disappears:** Windows Defender has [flagged a wchisp build before](https://github.com/ch32-rs/wchisp/issues/44); its authors believe that was a
+  false alarm. The script checks that it gets exactly the published file.
+- **The transmitter is not found although the driver is installed, or Device Manager shows "Code 10":** replug it with the resistor and try another USB port.
+  Others have [reported this](https://github.com/ch32-rs/wchisp/issues/20) with chips of this maker. If it stays that way, use the Linux stick.
+- **Zadig shows an empty list:** replug the transmitter with the resistor. If you once installed WCH's own tools, choose **Options, List All Devices** and pick
+  `1A86 55E0`. Check the ID twice: a wrong choice takes away the driver of your keyboard or mouse.
+- **The wrong serial port is used:** open a command prompt in the folder, type `set HKE_PORT=COM5` with your number, then `flash.bat`.
+- **Only one board:** `flash.bat rx` (receiver) or `flash.bat tx` (transmitter) in a command prompt.
 
-To send a key to the receiver, use a second PowerShell window while `console.py` runs. Do not use `echo s >> ...` there: older PowerShell versions
-write a text format the tool does not understand.
+## Updates
 
-```powershell
-Add-Content tools\cmd.txt s
-```
+No BOOT wire and no resistor once this firmware runs, only the three serial wires. This needs [Python](https://www.python.org/downloads/windows/) and
+`py -m pip install pyserial`. In a command prompt in the folder, with your port number:
 
-- **Receiver:** close `console.py`, then `py tools\rxupdate.py firmware\bin\rx.bin`.
-- **Transmitter:** with `console.py` running, `Add-Content tools\cmd.txt B`, then the last two commands of step 2. No resistor needed.
+- **Receiver:** `set HKE_PORT=COM5`, then `py tools\rxupdate.py firmware\bin\rx.bin`
+- **Transmitter:** `set HKE_PORT=COM5`, then `py tools\console.py`. In a second command prompt: `echo B>>tools\cmd.txt`, then `flash.bat tx`.
 
-The other tools (`echotest.py`, `clocktest.py`, `phy.py`, `padwatch.py`, `rumble.py`, `txboot.py`) are for Linux only.
+`console.py` also shows what the receiver is doing. The other tools are for Linux only.
 
 ## Using the extender with a Windows PC
 

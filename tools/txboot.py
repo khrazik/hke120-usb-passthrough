@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Restarts the transmitter into its USB bootloader over plain USB (no adapter, no resistor). NOT TESTED yet. Run with sudo, then flash-tx.sh.
+"""Restarts the transmitter into its USB bootloader over plain USB (no adapter, no resistor). NOT TESTED yet. Run with sudo, then flash.sh tx.
 usage: txboot.py /dev/bus/usb/BBB/DDD   (the extender's device in lsusb; something must be plugged into the receiver)"""
 import fcntl,os,struct,sys
 f=os.open(sys.argv[1],os.O_RDWR)
