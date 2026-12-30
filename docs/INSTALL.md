@@ -88,8 +88,10 @@ Compare them with `firmware/bin/SHA256SUMS`; another compiler version can give d
 
 ## If something does not work
 
-- `python3 tools/console.py` shows what the receiver is doing. It should start with `HKE120 passthrough rx 11` and `running at 250000 baud`.
+- `python3 tools/console.py` shows what the receiver is doing. It should start with `HKE120 passthrough rx 12` and `running at 250000 baud`.
 - Console: `echo s >> tools/cmd.txt` shows statistics every 2 s, `d` lists the devices, `L` measures the cable again.
+- With the console running, `echo R >> tools/cmd.txt` briefly disconnects all forwarded devices from the PC and presents them again. If none are visible, it retries reading the detected devices. Wait for storage transfers to finish first.
+- RX 12 retries a single attached device that stays unconfigured for 8 seconds, at most twice. Five seconds of successful configuration rearms recovery. Idle input alone never triggers it.
 - The PC does not notice the extender after a restart: replug it. Some hubs miss a very quick reconnect.
 - Wi-Fi adapter is there but off: Linux remembers the Wi-Fi switch per USB port. Try `nmcli radio wifi on`.
 - `tools/echotest.py` checks thousands of requests to the transmitter alone. Set `HKE_USB` to its port first.

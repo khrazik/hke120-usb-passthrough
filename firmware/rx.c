@@ -1,6 +1,6 @@
 /* HKE120 receiver, U5 = CH582M: USB host on both ports, hubs included. One device is passed to the transmitter as it is,
  * several are merged into one composite device (merge.h).
- * Console on HJ1 (115200): log output. Keys: s statistics, v data to the devices / everything / off, d devices, L measure the cable again,
+ * Console on HJ1 (115200): log output. Keys: s statistics, v data to the devices / everything / off, d devices, L measure the cable again, R reconnect USB to the PC,
  * E damage 1 frame in 50 (test), B transmitter to its bootloader, U new receiver firmware (rxupdate.py). */
 #include "CH58x_common.h"
 #include <stdarg.h>
@@ -47,7 +47,8 @@ static const port_t P[2]={
 
 typedef struct{uint8_t used,port,addr,full,ep0,parent,hport,hub,vendor,cfgv,ready,dd[18];uint16_t intr;}dev_t;    /* hub = number of its ports, parent = slot+1 of the hub it is on, ready = configured, intr = its interrupt IN endpoints */
 static dev_t D[NDEV]; static uint8_t shown,gen,configured,ep0=8,dirty; static uint32_t tchg;
-static void changed(void){dirty=1;tchg=now();}
+static unsigned reconnects,config_retries;
+static void changed(void){dirty=1;tchg=now();reconnects=0;config_retries=0;}
 static void sel(const dev_t*d){ const port_t*p=&P[d->port]; p->R[3]=d->addr;                  /* a low speed device behind a hub needs the PRE prefix */
   if(d->full)p->R[0]&=~RB_UC_LOW_SPEED;else p->R[0]|=RB_UC_LOW_SPEED;
   if(!d->full&&d->parent)p->R[0x26]|=RB_UH_PRE_PID_EN;else p->R[0x26]&=~RB_UH_PRE_PID_EN;}
@@ -206,10 +207,30 @@ static uint8_t enumerate(uint8_t port,uint8_t full,uint8_t parent,uint8_t hport)
   d->used=1; changed(); return i;
 bad: pf("[%s] device does not answer properly (%x)\n",P[port].name,s); return 0xff; }
 static void rootport(int i){ const port_t*p=&P[i];
-  if(root[i]!=0xff){ if(p->analyze()||!(p->R[1]&RB_UH_PORT_EN)){drop(root[i]);root[i]=0xff;hubbed[i]=0;lasttry[i]=now();tries[i]=0;} return; }    /* gone, or swapped so fast that the port was switched off */
-  uint8_t a=p->analyze(); if(a==ERR_USB_DISCON){tries[i]=0;lasttry[i]=now();} if(a!=ERR_USB_CONNECT||now()-lasttry[i]<tries[i]*500*MS)return;
+  if(root[i]!=0xff){
+    if(p->analyze()||!(p->R[1]&RB_UH_PORT_EN)){
+      drop(root[i]);
+      root[i]=0xff;
+      hubbed[i]=0;
+      /* analyze() may have consumed CONNECT for a replacement device. */
+      p->disable();
+      lasttry[i]=now();
+      tries[i]=0;
+    }
+    return;
+  }
+  /* CONNECT is edge-triggered on an enabled port. Wait before consuming it. */
+  if(now()-lasttry[i]<tries[i]*500*MS)return;
+  uint8_t a=p->analyze();
+  if(a!=ERR_USB_CONNECT){tries[i]=0;return;}
   delay(150); p->reset(); for(int k=0;k<100;k++){delay(1);if(p->enable()==ERR_SUCCESS)break;} delay(50);
-  if((root[i]=enumerate(i,p->dev->DeviceSpeed,0,0))==0xff){p->disable();if(tries[i]<8)tries[i]++;lasttry[i]=now();} }
+  root[i]=enumerate(i,p->dev->DeviceSpeed,0,0);
+  if(root[i]==0xff){
+    p->disable();
+    if(tries[i]<8)tries[i]++;
+    lasttry[i]=now();
+  }else tries[i]=0;
+}
 static void hubport(uint8_t s,int k){ dev_t*d=&D[s]; uint8_t b[4]; int n; if(req(d,0xA3,0,0,k,4,b,&n)||n<4||!(b[2]&3))return;       /* nothing plugged, unplugged or switched off */
   if(b[2]&2){req(d,0x23,1,17,k,0,0,0);if(!(b[2]&1)){if(b[0]&2||!(b[0]&1))return;offs++;pf("the hub switched port %d off, switching it on again\n",k);}}
   req(d,0x23,1,16,k,0,0,0); for(int i=0;i<NDEV;i++)if(D[i].used&&D[i].parent==s+1&&D[i].hport==k)drop(i);
@@ -217,13 +238,72 @@ static void hubport(uint8_t s,int k){ dev_t*d=&D[s]; uint8_t b[4]; int n; if(req
   for(int i=0;i<20;i++){delay(10);if(!req(d,0xA3,0,0,k,4,b,&n)&&b[2]&0x10)break;} req(d,0x23,1,20,k,0,0,0); delay(20);
   if(req(d,0xA3,0,0,k,4,b,&n)||!(b[0]&2))return; enumerate(d->port,!(b[1]&2),s+1,k); }
 
+/* A dongle changing identity can briefly stop answering after SET_ADDRESS. */
+static int read_config(dev_t *d){
+  for(int attempt=0;attempt<3;attempt++){
+    int n;
+    if(attempt)delay(100);
+    if(req(d,0x80,6,0x200,0,9,cb,&n)||n<9)continue;
+    int total=cb[2]|cb[3]<<8;
+    if(total<9||total>CTLMAX)return 0;
+    if(!req(d,0x80,6,0x200,0,total,cb,&n)&&n==total)return n;
+  }
+  return 0;
+}
+
 /* decide what the PC gets to see */
-static void compose(void){ int n; dirty=0;configured=0;have=0;cn=0;shown=0;merge_begin();
+static void compose(void){ int n,failed=0; dirty=0;configured=0;have=0;cn=0;shown=0;merge_begin();
   for(int pass=0;pass<2;pass++)for(int i=0;i<NDEV;i++)if(D[i].used&&!D[i].hub&&D[i].vendor==!pass){      /* one that needs its own driver keeps its identity */
-    if(req(&D[i],0x80,6,0x200,0,9,cb,&n)||n<9||(n=cb[2]|cb[3]<<8)>CTLMAX||req(&D[i],0x80,6,0x200,0,n,cb,&n)){pf("device %d left out: no answer\n",i);continue;}
+    n=read_config(&D[i]);
+    if(!n){failed=1;pf("device %d left out: configuration read failed\n",i);continue;}
     if(!merge_add(i,cb,n))pf("device %d left out: the transmitter has only 7 endpoints each way\n",i); else if(cut)pf("device %d: its last %d interface(s) left out, no endpoints free\n",i,cut); }
+  /* Retry a late dongle without disconnecting any successfully merged device. */
+  if(failed&&!nparts&&config_retries<2){
+    config_retries++;
+    dirty=1;
+    tchg=now();
+    pf("[usb] retry configuration read %d of 2\n",config_retries);
+  }
   cn=0; gen++; if(!nparts){LS('A',0,gen,0);pf("nothing plugged in\n");return;}
   parse_cfg(comp,compn); ep0=nparts==1?D[part[0].dev].ep0:64; shown=1; pf("showing the PC %d device(s), %d interfaces, as %x%x:%x%x\n",nparts,nitf,D[part[0].dev].dd[9],D[part[0].dev].dd[8],D[part[0].dev].dd[11],D[part[0].dev].dd[10]); }
+
+/* TX drops its pull-up when the generation changes. Keep polling the dongle
+ * while the host enumerates again. No cable retraining or downstream reset. */
+static void reconnect(void){
+  configured=0;
+  have=0;
+  hasnext=0;
+  cn=0;
+  gen++;
+  LS('A',shown,gen,ep0);
+}
+
+/* Only retry a single unconfigured USB device. Silence from an input endpoint
+ * is normal. Require fresh TX status and rearm after sustained success. */
+static void check_configuration(void){
+  static uint32_t since;
+  static int tracking,healthy;
+  uint32_t t=now();
+  if(dirty||!shown||nparts!=1||!hseen||t-ht>1000*MS||!hs[0]){
+    tracking=0;
+    return;
+  }
+  int ready=hs[1]&&configured;
+  if(!tracking||ready!=healthy){
+    tracking=1;
+    healthy=ready;
+    since=t;
+    return;
+  }
+  if(ready){
+    if(t-since>=5000*MS)reconnects=0;
+  }else if(reconnects<2&&t-since>=8000*MS){
+    reconnects++;
+    pf("[usb] unconfigured, reconnect %d of 2\n",reconnects);
+    tracking=0;
+    reconnect();
+  }
+}
 
 /* ---- update over the console (rxupdate.py): the image goes to a spare part of the flash, is checked, and is then copied into
  * place by code that runs from RAM. A power failure during the copy (about 1 s) needs the BOOT wire. ---- */
@@ -249,14 +329,15 @@ int main(void){
   GPIOA_SetBits(GPIO_Pin_5);GPIOA_ModeCfg(GPIO_Pin_4,GPIO_ModeIN_PU);GPIOA_ModeCfg(GPIO_Pin_5,GPIO_ModeOut_PP_5mA);UART3_DefInit();R16_UART3_DL=BASE_DL;
   R8_UART3_FCR=RB_FCR_TX_FIFO_CLR|RB_FCR_RX_FIFO_CLR|RB_FCR_FIFO_EN|(1<<6);R8_UART3_IER=IER_RX;R8_UART3_MCR=RB_MCR_INT_OE;PFIC_EnableIRQ(UART3_IRQn);
   pHOST_RX_RAM_Addr=m1r;pHOST_TX_RAM_Addr=m1t;USB_HostInit();pU2HOST_RX_RAM_Addr=m2r;pU2HOST_TX_RAM_Addr=m2t;USB2_HostInit();
-  pf("\n\nHKE120 passthrough rx 11\n"); uint32_t tp=now(),tb=tp,lastbad=0; int up=0,hk=0,sync=0; uint8_t txbad=0; ta=tp;
+  pf("\n\nHKE120 passthrough rx 12\n"); uint32_t tp=now(),tb=tp,lastbad=0; int up=0,hk=0,sync=0; uint8_t txbad=0; ta=tp;
   for(;;){
     if(!up){ if((up=train())){changed();sync=0;lastbad=0;hseen=0;} else {uint32_t t=now();while(now()-t<300*MS)lpump();} }
     else service();
     if(hasnext){hasnext=0;cn=0;if(shown)control(next[0],next+1);}      /* the request that interrupted the previous one */
     if(now()-tp>MS){tp=now(); rootport(0);rootport(1);
       static uint32_t th; if(now()-th>30*MS){th=now(); for(int k=0;k<NDEV*8;k++){hk=(hk+1)%(NDEV*8);dev_t*d=&D[hk/8];if(d->used&&d->hub>hk%8){hubport(hk/8,hk%8+1);break;}}} }
-    if(up&&dirty&&now()-tchg>400*MS)compose();
+    if(up)check_configuration();
+    if(up&&dirty&&now()-tchg>(config_retries?2000:400)*MS)compose();
     if(up&&now()-ht>1200*MS){up=0;pf("[link] the transmitter is silent\n");}
     if(up&&now()-tb>1000*MS){tb=now(); if(hseen&&!sync){sync=1;txbad=hs[4];} uint32_t b=lk.bad-lastbad+(hseen?(uint8_t)(hs[4]-txbad):0); lastbad=lk.bad;if(hseen)txbad=hs[4];       /* too many damaged frames: slow down */
       if(b>5&&cur&&!inject){pf("[link] %d damaged frames in a second, slowing down\n",b);cap=cur-1;if(!shift(cur-1))up=0;} }
@@ -266,6 +347,11 @@ int main(void){
       case 'v': verbose=(verbose+1)%3;pf("printing %s\n",verbose==2?"everything":verbose?"data to the devices":"off");break; case 's': stats^=1;pf("statistics %d\n",stats);break;
       case 'E': inject=inject?0:50;pf("damaging frames: %d\n",inject);break; case 'L': up=0;cap=sizeof rates-1;break;
       case 'd': pf("link ");baud(cur);pf(" baud\n");for(int i=0;i<NDEV;i++)if(D[i].used)pf("device %d %x%x:%x%x %s%s\n",i,D[i].dd[9],D[i].dd[8],D[i].dd[11],D[i].dd[10],P[D[i].port].name,D[i].hub?" hub":"");break;
+      case 'R':
+        if(up&&shown&&!dirty){reconnects=0;pf("[usb] manual reconnect\n");reconnect();}
+        else if(up&&!dirty){pf("[usb] manual rescan\n");changed();}
+        else pf("[usb] no stable device to reconnect\n");
+        break;
       case 'B': LS('B',0);kick();pf("transmitter told to enter its bootloader\n");break;
       case 'U': update();break;
     } } } }

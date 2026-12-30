@@ -86,7 +86,7 @@ You need a 3.3 V USB serial adapter, a 5.1 kΩ resistor and a soldering iron. On
 
 | Folder | Contents |
 |---|---|
-| `firmware/bin/` | Ready-made `rx.bin` (receiver, rx 11) and `tx.bin` (transmitter, v10) with checksums |
+| `firmware/bin/` | Ready-made `rx.bin` (receiver, rx 12) and `tx.bin` (transmitter, v10) with checksums |
 | `firmware/` | Source; `./build.sh` tests, builds and gives exactly the files in `bin/` (built with clang 23) |
 | `tools/` | Console, updating the receiver over it, tests |
 

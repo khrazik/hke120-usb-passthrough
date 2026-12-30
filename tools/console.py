@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Receiver console (HJ1, 115200): prints its log and sends it whatever is appended to tools/cmd.txt, e.g.  echo s >> tools/cmd.txt
-Keys: s statistics, v data to the devices / everything / off, d devices, L measure the cable, E damage 1 frame in 50 (test),
+Keys: s statistics, v data to the devices / everything / off, d devices, R reconnect USB to the PC, L measure the cable, E damage 1 frame in 50 (test),
 B transmitter to its bootloader. Serial port: $HKE_PORT, else the first one in /dev/serial/by-id. Stops after 2 hours."""
 import glob,serial,time,os,sys
 P=os.environ.get('HKE_PORT') or next(iter(sorted(glob.glob('/dev/serial/by-id/*'))),'/dev/ttyUSB0'); C=os.path.join(os.path.dirname(os.path.abspath(__file__)),'cmd.txt')
